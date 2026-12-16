@@ -53,7 +53,7 @@ export function commerce({db,tg,fail}){
   const [o]=await db('bale_star_orders?id=eq.'+id);
   const [u]=o?await db('bale_users?id=eq.'+o.user_id):[];
   if(!enabled()||!o||!u||u.banned||Number(u.telegram_id)!==m.from.id||o.status!=='pending'||Date.parse(o.created_at)<Date.now()-900000){await tg('sendMessage',{chat_id:m.chat.id,text:'Счёт недоступен. Откройте магазин Bale Gram снова.'});return true;}
-  const title=o.kind==='lumo'?`${o.amount_lumo} Lumo`:'Номер '+o.number;
+  const title=o.kind==='lumo'?`${o.amount_lumo} Бейлы`:'Номер '+o.number;
   await tg('sendInvoice',{chat_id:m.chat.id,title,description:o.kind==='lumo'?'Внутренняя валюта Bale Gram.':'Внутренний номер Bale Gram. Не является SIM-картой и не принимает сторонние SMS.',payload:'bale:'+o.id,currency:'XTR',prices:[{label:title,amount:o.stars}],start_parameter:'pay_'+o.id});return true;
  }
  async function checkout(q){
