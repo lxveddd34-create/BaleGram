@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {messenger} from './messenger-api.mjs';
+const actor='00000000-0000-4000-8000-000000000001',peer='00000000-0000-4000-8000-000000000002',chat='00000000-0000-4000-8000-000000000003',token='0'.repeat(64);
+const fail=(message,status=400)=>Object.assign(Error(message),{status});
+function setup(owner=actor){let log=[];let handle=messenger({fail,db:async(path,method,body)=>{log.push({path,method,body});if(path.startsWith('bale_sessions?'))return [{user_id:actor}];if(path.startsWith('bale_users?'))return [{id:actor,last_seen:new Date().toISOString()}];if(path==='rpc/bale_create_chat31'||path==='rpc/bale_join_chat31')return chat;if(path.startsWith('bale_chat_members?'))return [{chat_id:chat,user_id:actor}];if(path.startsWith('bale_chats?id='))return [{kind:'channel',owner_id:owner}];if(path==='bale_messages')return [{id:chat,...body}];return []}});return {handle,log}}
+test('community creation uses authenticated owner, normalized handle, unique members',async()=>{let {handle,log}=setup();let r=await handle({op:'create-chat31',token,owner:peer,kind:'channel',private:false,handle:'@News_31',title:'News',members:[peer,peer]},'test');assert.equal(r.chat,chat);let p=log.find(x=>x.path==='rpc/bale_create_chat31').body;assert.equal(p.p_actor,actor);assert.equal(p.p_handle,'news_31');assert.deepEqual(p.p_members,[peer])});
+test('invalid public handle and kind rejected before database write',async()=>{let {handle,log}=setup();await assert.rejects(handle({op:'create-chat31',token,kind:'channel',private:false,handle:'%',title:'News'},'test'));assert.equal(log.some(x=>x.path==='rpc/bale_create_chat31'),false)});
+test('join is scoped to signed-in actor',async()=>{let {handle,log}=setup();await handle({op:'join-chat31',token,chat,actor:peer},'test');assert.deepEqual(log.find(x=>x.path==='rpc/bale_join_chat31').body,{p_actor:actor,p_chat:chat})});
+test('read-only channel membership blocks posting',async()=>{let {handle,log}=setup(peer);await assert.rejects(handle({op:'send',token,chat,text:'test'},'test'),{status:403});assert.equal(log.some(x=>x.path==='bale_messages'),false)});
+test('channel owner may post',async()=>{let {handle,log}=setup();await handle({op:'send',token,chat,text:'test'},'test');assert.equal(log.find(x=>x.path==='bale_messages').body.sender_id,actor)});
