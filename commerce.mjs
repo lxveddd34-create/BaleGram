@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 export const ADMIN_IDS = new Set([6405264671,8147223766]);
 export const isAdmin = u => !!u&&!u.banned&&ADMIN_IDS.has(Number(u.telegram_id));
 export const packs = Object.freeze([{lumo:100,stars:50},{lumo:250,stars:120},{lumo:600,stars:280},{lumo:1500,stars:650}]);
-const botLink='https://t.me/BaleGram_Number_bot';
+const botLink='https://t.me/BaleGramOfficialBot';
 export const enabled=()=>process.env.BALE_STARS_ENABLED==='true';
 const cleanNum=n=>String(n||'').replace(/\s/g,'');
 const validNum=n=>/^\+\d{1,12}$/.test(n);
