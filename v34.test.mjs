@@ -8,7 +8,7 @@ function mock(slots=[]){
  const db=async(path,method,body)=>{
  if(path.startsWith('bale_sessions?'))return [{user_id:me}]
  if(method)writes.push({path,method,body})
- if(path.startsWith('bale_users?'))return [{id:me,...body}]
+ if(path.startsWith('bale_users?'))return [{id:me,premium_until:'2099-01-01',...body}]
  if(path.startsWith('bale_tracks34?'))return slots.map(slot=>({id:key,slot,title:'Track',media:data}))
  throw Error(path)
  }

@@ -10,7 +10,7 @@ const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export function commerce({db,tg,fail}){
  async function targetFor(input){
   const s=cleanNum(input);let rows;
-  if(validNum(s)){const [n]=await db('bale_numbers?number=eq.'+encodeURIComponent(s)+'&select=owner_id');if(!n)throw fail('Номер не найден',404);rows=await db('bale_users?id=eq.'+n.owner_id)}
+  if(validNum(s)){const [n]=await db('bale_numbers?number=eq.'+encodeURIComponent(s)+'&select=owner_id,profile35');if(!n?.profile35)throw fail('Сначала войдите в профиль номера',404);rows=await db('bale_users?id=eq.'+n.profile35)}
   else if(/^\d{1,16}$/.test(s)&&Number.isSafeInteger(Number(s)))rows=await db('bale_users?telegram_id=eq.'+s);
   else throw fail('Введите Telegram ID или внутренний номер с +');
   if(!rows.length)throw fail('Аккаунт не найден',404);return rows[0];
