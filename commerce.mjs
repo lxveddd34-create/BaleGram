@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 export const ADMIN_IDS = new Set([6405264671,8147223766]);
-export const isAdmin = u => !!u&&!u.banned&&ADMIN_IDS.has(Number(u.telegram_id));
+export const isAdmin = u => !!u&&!u.banned&&!u.deleted36&&(u.admin36===true||ADMIN_IDS.has(Number(u.telegram_id)));
 export const packs = Object.freeze([{lumo:100,stars:50},{lumo:250,stars:120},{lumo:600,stars:280},{lumo:1500,stars:650}]);
 const botLink='https://t.me/BaleGramOfficialBot';
 export const enabled=()=>process.env.BALE_STARS_ENABLED==='true';
@@ -34,7 +34,7 @@ export function commerce({db,tg,fail}){
    await db('rpc/bale_set_owner_badge','POST',{p_actor:a.id,p_owner:t.id,p_number:n,p_show:b.show});
   }else{
    if(!['lumo','premium','ban'].includes(b.action)||!Number.isSafeInteger(b.value))throw fail('Неверное действие');
-   await db('rpc/bale_admin_change','POST',{p_actor:a.id,p_target:t.id,p_action:b.action,p_value:b.value});
+   if(!await db('rpc/bale_manage36','POST',{p_actor:a.id,p_target:t.id,p_action:b.action,p_value:b.value,p_role:null}))throw fail('Действие недоступно',403);
   }
   return {done:true};
  }

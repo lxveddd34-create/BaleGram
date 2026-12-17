@@ -34,7 +34,7 @@ export function messenger({db,tg,subscribed,fail,shop,pay29,studio29}){
  const [u]=await db('bale_users?id=eq.'+id(n.owner_id));if(!u||u.banned)throw fail('Аккаунт недоступен',403);
  const target=n.profile35||null;
  const profile=target===u.id?u:target?(await db('bale_users?id=eq.'+id(target)))[0]:null;
- if(profile?.banned)throw fail('Аккаунт недоступен',403);
+ if(profile?.banned||profile?.deleted36)throw fail('Аккаунт недоступен',403);
  if(mode==='register'&&profile?.username)throw fail('Аккаунт уже существует. Выберите вход.',409);
  const [guard]=target?await db('bale_security35?user_id=eq.'+target):[];
  if(guard){
@@ -48,10 +48,25 @@ export function messenger({db,tg,subscribed,fail,shop,pay29,studio29}){
  // Notification only; code itself is available exclusively inside authenticated Mini App.
  void tg('sendMessage',{chat_id:u.telegram_id,text:'Пришёл код для '+number+' в Bale Gram. Откройте входящие в Mini App. Код действует 5 минут.',reply_markup:{inline_keyboard:[[{text:'Открыть входящие',web_app:{url:site+'/?number='+encodeURIComponent(number)}}]]}}).catch(e=>console.error('Bale notification failed:',e.message))
  return {challenge}; }
- if(op==='verify'){limit('verify:'+ip,60,3600000);const challenge=id(b.challenge),code=String(b.code||'');if(!/^\d{6}$/.test(code))throw fail('Введите 6 цифр');const token=randomBytes(32).toString('hex');const uId=await db('rpc/bale_verify35','POST',{p_id:challenge,p_digest:otp(challenge,code),p_token:digest(token)});if(!uId)throw fail('Неверный или просроченный код',401);const [u]=await db('bale_users?id=eq.'+id(uId));if(!u||u.banned)throw fail('Нет доступа',403);const [session]=await db('bale_sessions?token_digest=eq.'+digest(token)+'&select=login_number');return {token,user:self(u,session?.login_number)};}
+ if(op==='verify'){limit('verify:'+ip,60,3600000);const challenge=id(b.challenge),code=String(b.code||'');if(!/^\d{6}$/.test(code))throw fail('Введите 6 цифр');const token=randomBytes(32).toString('hex');const uId=await db('rpc/bale_verify35','POST',{p_id:challenge,p_digest:otp(challenge,code),p_token:digest(token)});if(!uId)throw fail('Неверный или просроченный код',401);const [u]=await db('bale_users?id=eq.'+id(uId));if(!u||u.banned||u.deleted36)throw fail('Нет доступа',401);const [session]=await db('bale_sessions?token_digest=eq.'+digest(token)+'&select=login_number');return {token,user:self(u,session?.login_number)};}
  if(!/^[a-f0-9]{64}$/.test(b.token||''))throw fail('Войдите в аккаунт',401);
- const hash=digest(b.token);const [s]=await db('bale_sessions?token_digest=eq.'+hash+'&revoked_at=is.null&expires_at=gt.'+encodeURIComponent(new Date().toISOString())+'&select=user_id,login_number,bale_users(*)');if(!s)throw fail('Сессия истекла',401);const u=s.bale_users||(await db('bale_users?id=eq.'+id(s.user_id)))[0];if(!u||u.banned)throw fail('Нет доступа',403);
+ const hash=digest(b.token);const [s]=await db('bale_sessions?token_digest=eq.'+hash+'&revoked_at=is.null&expires_at=gt.'+encodeURIComponent(new Date().toISOString())+'&select=user_id,login_number,bale_users(*)');if(!s)throw fail('Сессия истекла',401);const u=s.bale_users||(await db('bale_users?id=eq.'+id(s.user_id)))[0];if(!u||u.banned||u.deleted36)throw fail('Нет доступа',401);
  const me=u.id;
+ if(op==='number36'){
+  if(!isAdmin(u))throw fail('Нет доступа',403);
+  const number=String(b.number||'').trim();
+  if(!/^\+\d{1,12}$/.test(number)||b.old!==s.login_number||number===b.old)throw fail('Проверьте старый и новый номер');
+  if(!await db('rpc/bale_number36','POST',{p_actor:me,p_new:number,p_old:b.old}))throw fail('Номер занят, зарезервирован или уже изменён',409);
+  return {number}
+ }
+ if(op==='delete36'){
+  if(b.confirm!=='УДАЛИТЬ'||b.account!==me)throw fail('Подтвердите удаление');
+  limit('remove36:'+me,5,900000);
+  const [guard]=await db('bale_security35?user_id=eq.'+me);
+  if(guard&&!await password35(b.password,guard.password_hash))throw fail('Неверный пароль',403);
+  if(!await db('rpc/bale_remove36','POST',{p_actor:me,p_revision:guard?.version||null}))throw fail('Повторите подтверждение',409);
+  return {deleted:true}
+ }
  if(op==='security35'||op==='password35'){
   const path='bale_security35?user_id=eq.'+me;
   const [guard]=await db(path);
@@ -139,7 +154,7 @@ export function messenger({db,tg,subscribed,fail,shop,pay29,studio29}){
  if(op==='find-chat31'){limit('community-find:'+me,40,60000);let q=String(b.query||'').replace(/^@/,'').trim().toLowerCase();if(!/^[a-z0-9_]{3,32}$/.test(q))throw fail('Введите username (3–32 символа)');return {chats:await db('bale_chats?kind=in.(group,channel)&private31=eq.false&username=ilike.'+encodeURIComponent('*'+q+'*')+'&select=id,title,kind,handle31:username,description31&limit=20')}}
  if(op==='join-chat31'){limit('community-join:'+me,30,60000);return {chat:await db('rpc/bale_join_chat31','POST',{p_actor:me,p_chat:id(b.chat)})}}
  const canPost31=async chat=>{await membership(chat);const [c]=await db('bale_chats?id=eq.'+id(chat)+'&select=kind,owner_id');if(c?.kind==='channel'&&c.owner_id!==me)throw fail('Только владелец может публиковать в канале',403);};
- if(op==='search26'){let q=String(b.query||'').trim().replace(/^@/,'');let n=q.replace(/\s/g,'');let rows=[];const fields='id,display_name,username,bio,avatar_path,crown33,avatar33,banner33,birthday,account32,virtual_number,share_number,share_activity,last_seen,verified,banner_path,verification_role,verified_at,premium_until';if(/^\+\d{1,12}$/.test(n)){rows=await db('bale_users?virtual_number=eq.'+encodeURIComponent(n)+'&share_number=eq.true&banned=eq.false&select='+fields+'&limit=10')}else if(/^[\p{L}\p{N}_ -]{3,32}$/u.test(q)){rows=await db('bale_users?or=(username.ilike.'+encodeURIComponent('*'+q+'*')+',display_name.ilike.'+encodeURIComponent('*'+q+'*')+')&banned=eq.false&select='+fields+'&limit=20')}return {users:rows.filter(x=>x.id!==me).map(pub)}}
+ if(op==='search26'){let q=String(b.query||'').trim().replace(/^@/,'');let n=q.replace(/\s/g,'');let rows=[];const fields='id,display_name,username,bio,avatar_path,crown33,avatar33,banner33,birthday,account32,virtual_number,share_number,share_activity,last_seen,verified,banner_path,verification_role,verified_at,premium_until';if(/^\+\d{1,12}$/.test(n)){rows=await db('bale_users?virtual_number=eq.'+encodeURIComponent(n)+'&share_number=eq.true&deleted36=eq.false&banned=eq.false&select='+fields+'&limit=10')}else if(/^[\p{L}\p{N}_ -]{1,32}$/u.test(q)){rows=await db('rpc/bale_search36?select='+fields,'POST',{p_actor:me,p_q:q,p_handle:String(b.query).trim().startsWith('@')})}return {users:rows.filter(x=>x.id!==me).map(pub)}}
  if(op==='action32'){
   let chat=id(b.chat),mid=id(b.message);await membership(chat);limit('edit:'+me,120,60000);
   let path='bale_messages?chat_id=eq.'+chat+'&id=eq.'+mid+'&deleted_at=is.null&select=id';
@@ -172,7 +187,7 @@ export function messenger({db,tg,subscribed,fail,shop,pay29,studio29}){
   return {text:String(result.text).slice(0,8000)}
  }
  if(op==='delete-message26'){await membership(b.chat);await db('bale_messages?chat_id=eq.'+id(b.chat)+'&id=eq.'+id(b.message)+'&sender_id=eq.'+me,'PATCH',{deleted_at:new Date().toISOString()});return {}}
- if(op==='admin26'){if(!isAdmin(u))throw fail('Нет доступа',403);let target=id(b.owner),action=b.action;if(!['lumo','premium','ban'].includes(action)||!Number.isSafeInteger(b.value))throw fail('Некорректное действие');await db('rpc/bale_admin_change','POST',{p_actor:me,p_target:target,p_action:action,p_value:b.value});return {}}
+ if(op==='admin26'){if(!isAdmin(u))throw fail('Нет доступа',403);let target=id(b.owner),action=b.action;if(!['lumo','premium','ban'].includes(action)||!Number.isSafeInteger(b.value))throw fail('Некорректное действие');if(!await db('rpc/bale_manage36','POST',{p_actor:me,p_target:target,p_action:action,p_value:b.value,p_role:null}))throw fail('Действие недоступно',403);return {}}
  if(op==='admin-gift26'){if(!isAdmin(u))throw fail('Нет доступа',403);return {gift:await db('rpc/bale_buy_gift26','POST',{p_actor:me,p_recipient:id(b.owner),p_catalog:catalogId26(b.catalog),p_admin:true})}}
  if(op==='ice27'){let iceServers=[{urls:'stun:stun.l.google.com:19302'}];if(process.env.TURN_URL&&process.env.TURN_USERNAME&&process.env.TURN_PASSWORD)iceServers.push({urls:process.env.TURN_URL.split(',').map(x=>x.trim()).filter(Boolean),username:process.env.TURN_USERNAME,credential:process.env.TURN_PASSWORD});return {iceServers}}
  if(op==='story-like27'){let story=id(b.story);let [x]=await db('bale_stories26?id=eq.'+story+'&expires_at=gt.'+encodeURIComponent(new Date().toISOString())+'&select=owner_id');if(!x)throw fail('История недоступна',404);if(x.owner_id!==me&&!(await db('bale_contacts26?owner_id=eq.'+me+'&peer_id=eq.'+x.owner_id+'&select=peer_id')).length)throw fail('Нет доступа',403);if(b.like===true){let existing=await db('bale_story_likes27?story_id=eq.'+story+'&user_id=eq.'+me);if(!existing.length)await db('bale_story_likes27','POST',{story_id:story,user_id:me})}else if(b.like===false)await db('bale_story_likes27?story_id=eq.'+story+'&user_id=eq.'+me,'DELETE');let rows=await db('bale_story_likes27?story_id=eq.'+story+'&select=user_id');return {liked:rows.some(r=>r.user_id===me),count:rows.length}}
@@ -214,7 +229,14 @@ export function messenger({db,tg,subscribed,fail,shop,pay29,studio29}){
  if(op==='attachment'){await membership(b.chat);const [m]=await db('bale_messages?chat_id=eq.'+id(b.chat)+'&id=eq.'+id(b.message)+'&deleted_at=is.null&select=attachment_path');if(!m?.attachment_path)throw fail('Вложение не найдено',404);return {data:m.attachment_path}}
  if(op==='send-media'){await canPost31(b.chat);limit('media:'+me,12,60000);const kind=String(b.kind),data=String(b.data||'').replace(/^data:((?:video|audio)\/[a-z0-9.+-]+);[^;]*;base64,/i,'data:$1;base64,').replace(/^data:audio\/m4a;/,'data:audio/mp4;'),name=String(b.name||'file').slice(0,180),text=String(b.text||'').slice(0,8000);if(!['photo','video','file','voice','round'].includes(kind)||data.length>27962200||Buffer.byteLength(data.slice(data.indexOf(',')+1),'base64')>maxBytes||!/^data:(?:image\/(?:jpeg|png|webp|gif)|video\/(?:mp4|webm|quicktime)|audio\/(?:mpeg|ogg|webm|mp4|wav|aac|x-m4a)|application\/octet-stream);base64,[A-Za-z0-9+/=]+$/.test(data))throw fail('Файл не поддерживается или превышает лимит аккаунта');if(kind==='photo'&&!data.startsWith('data:image/'))throw fail('Некорректное фото');if(['video','round'].includes(kind)&&!data.startsWith('data:video/'))throw fail('Некорректное видео');if(kind==='voice'&&!data.startsWith('data:audio/'))throw fail('Некорректное аудио');const [message]=await db('bale_messages?select=id,sender_id,body,created_at,attachment_name,attachment_kind,event_data,read_at','POST',{chat_id:id(b.chat),sender_id:me,body:text,attachment_path:data,attachment_name:name,attachment_kind:kind,event_data:meta26(b)});delete message.attachment_path;return {message}}
  if(op==='gift-v20'){let kind=String(b.kind);if(!['lumo','premium','nft'].includes(kind))throw fail('Некорректный подарок');return {chat:await db('rpc/bale_v20_gift','POST',{p_actor:me,p_recipient:id(b.recipient),p_kind:kind,p_amount:kind==='lumo'?Number(b.amount):0,p_gift:kind==='nft'?id(b.gift):null,p_note:String(b.note||'').slice(0,300)})}}
- if(op==='verify-profile'){if(!isAdmin(u))throw fail('Нет доступа',403);await db('bale_users?id=eq.'+id(b.owner),'PATCH',{verified:b.verified===true,verification_role:b.verified===true&&['admin','moderator','media'].includes(b.role)?b.role:null,verified_at:b.verified===true?new Date().toISOString():null});await db('bale_admin_log','POST',{actor_id:me,target_id:b.owner,action:'verified',detail:{verified:b.verified===true}});return {}}
+ if(op==='verify-profile'){
+  if(!isAdmin(u))throw fail('Нет доступа',403);
+  const role=b.verified===true?b.role:null;
+  if(role!==null&&!['admin','moderator','media'].includes(role))throw fail('Выберите роль');
+  if(role==='admin'&&b.confirmAdmin!==true)throw fail('Подтвердите выдачу прав администратора');
+  if(!await db('rpc/bale_manage36','POST',{p_actor:me,p_target:id(b.owner),p_action:'verified',p_value:0,p_role:role}))throw fail('Для изменения прав нужен владелец сервиса',403);
+  return {}
+ }
  if(op==='share-theme'){await canPost31(b.chat);const wall=String(b.wall||'');if(wall.length>600000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(wall))throw fail('Некорректные обои');const [message]=await db('bale_messages','POST',{chat_id:id(b.chat),sender_id:me,body:'Предложение обоев',event_data:{kind:'theme',wall,sender:u.display_name}});return {message}}
  if(op==='send'){await canPost31(b.chat);limit('send:'+me,60,60000);const text=String(b.text||'').trim();if(!text||text.length>8000)throw fail('Сообщение пустое или слишком длинное');const [message]=await db('bale_messages','POST',{chat_id:id(b.chat),sender_id:me,body:text,event_data:meta26(b)});return {message}}
  if(op==='public-profile'){const [v]=await db('bale_users?id=eq.'+id(b.owner)+'&banned=eq.false&select=id,display_name,username,bio,avatar_path,crown33,avatar33,banner33,birthday,account32,virtual_number,share_number,share_activity,last_seen,verified,banner_path,verification_role,verified_at,premium_until');if(!v)throw fail('Профиль не найден',404);return {user:pub(v)}}
