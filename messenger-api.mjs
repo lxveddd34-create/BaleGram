@@ -7,7 +7,7 @@ export function sealCode(code,challenge){const iv=randomBytes(12),c=createCipher
 export function openCode(box,challenge){const v=Buffer.from(box,'hex'),c=createDecipheriv('aes-256-gcm',inboxKey(),v.subarray(0,12));c.setAAD(Buffer.from(challenge));c.setAuthTag(v.subarray(-16));return Buffer.concat([c.update(v.subarray(12,-16)),c.final()]).toString('utf8')}
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const id=x=>{if(typeof x!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x))throw Object.assign(Error('Некорректный ID'),{status:400});return x};
-const pub=u=>({id:u.id,crown:u.crown33||null,avatarMotion:u.avatar33||null,bannerMotion:u.banner33||null,name:u.display_name||'Bale Gram',username:u.username,bio:u.bio,birthday:u.account32?.hidden?null:u.birthday||null,channel:u.account32?.channel||null,number:u.share_number?u.virtual_number:null,lastSeen:u.share_activity?u.last_seen:null,verified:!!u.verified,role:u.verification_role||null,verifiedAt:u.verified_at||null,premium:Date.parse(u.premium_until)>Date.now(),banner:u.banner_path||null,avatar:/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u.avatar_path||'')?u.avatar_path:null});
+const pub=u=>({id:u.id,frame:u.account32?.frame||0,crown:u.crown33||null,avatarMotion:u.avatar33||null,bannerMotion:u.banner33||null,name:u.display_name||'Bale Gram',username:u.username,bio:u.bio,birthday:u.account32?.hidden?null:u.birthday||null,channel:u.account32?.channel||null,number:u.share_number?u.virtual_number:null,lastSeen:u.share_activity?u.last_seen:null,verified:!!u.verified,role:u.verification_role||null,verifiedAt:u.verified_at||null,premium:Date.parse(u.premium_until)>Date.now(),banner:u.banner_path||null,avatar:/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u.avatar_path||'')?u.avatar_path:null});
 const self=(u,loginNumber=null)=>({...pub(u),account:u.account32||{},birthday:u.birthday,number:loginNumber||null,shareNumber:!!u.share_number,shareActivity:u.share_activity!==false,balance:u.balance,premium:Date.parse(u.premium_until)>Date.now(),isAdmin:isAdmin(u),starsEnabled:enabled()});
 const catalogId26=x=>{if(typeof x!=='string'||!/^[a-z0-9_]{1,60}$/.test(x))throw Object.assign(Error('Некорректный подарок'),{status:400});return x};
 const meta26=b=>{let x={};if(b.kind==='voice'&&typeof b.caption==='string')x.caption=b.caption.slice(0,8000);if(['gif','sticker'].includes(b.mediaKind))x.kind=b.mediaKind;if(b.reply&&typeof b.reply==='object')x.reply={name:String(b.reply.name||'').slice(0,60),text:String(b.reply.text||'').slice(0,800)};if(typeof b.forward==='string')x.forward=b.forward.slice(0,60);return Object.keys(x).length?x:null};
@@ -34,6 +34,33 @@ export function messenger({db,tg,subscribed,fail,shop,pay29,studio29}){
  if(!/^[a-f0-9]{64}$/.test(b.token||''))throw fail('Войдите в аккаунт',401);
  const hash=digest(b.token);const [s]=await db('bale_sessions?token_digest=eq.'+hash+'&revoked_at=is.null&expires_at=gt.'+encodeURIComponent(new Date().toISOString()));if(!s)throw fail('Сессия истекла',401);const [u]=await db('bale_users?id=eq.'+id(s.user_id));if(!u||u.banned)throw fail('Нет доступа',403);
  const me=u.id;
+ if(op==='playlist34'){
+  const owner=id(b.owner);
+  const rows=await db('bale_tracks34?owner_id=eq.'+owner+'&select=id,title,slot,bale_users!inner(banned)&bale_users.banned=eq.false&order=slot.asc');
+  return {tracks:rows.map(({id,title,slot})=>({id,title,slot}))}
+ }
+ if(op==='audio34'){
+  limit('play34:'+me,180,3600000);
+  const [r]=await db('bale_tracks34?id=eq.'+id(b.key)+'&select=media,bale_users!inner(banned)&bale_users.banned=eq.false');
+  if(!r)throw fail('Трек недоступен',404);
+  return {data:r.media}
+ }
+ if(op==='remove34'){
+  await db('bale_tracks34?owner_id=eq.'+me+'&id=eq.'+id(b.key)+'&select=id','DELETE');
+  return {}
+ }
+ if(op==='upload34'){
+  limit('upload34:'+me,20,3600000);
+  const media=String(b.data||''), title=String(b.title||'').trim().slice(0,90);
+  if(!title||media.length>13981100||!/^data:audio\/(mpeg|mp4|ogg|wav|webm|aac|flac);base64,/.test(media))throw fail('Выберите аудио до 10 МБ');
+  const payload=media.slice(media.indexOf(',')+1),bytes=Buffer.from(payload,'base64');
+  if(bytes.length<16||bytes.length>10485760||bytes.toString('base64')!==payload)throw fail('Некорректная аудиозапись');
+  const taken=await db('bale_tracks34?owner_id=eq.'+me+'&select=slot');
+  const slot=[0,1,2,3,4].find(n=>!taken.some(t=>t.slot===n));
+  if(slot===undefined)throw fail('В профиле уже есть пять треков');
+  await db('bale_tracks34?select=id','POST',{owner_id:me,slot,title,media});
+  return {slot}
+ }
  if(op==='crown33'){
   if(!isAdmin(u))throw fail('Доступ только для администраторов',403);
   limit('crown:'+me,40,60000);
@@ -123,7 +150,7 @@ export function messenger({db,tg,subscribed,fail,shop,pay29,studio29}){
  let a=b.account,channel=null,bot=null;
  if(a.channel){let [v]=await db('bale_chats?id=eq.'+id(a.channel)+'&kind=eq.channel&private31=eq.false&owner_id=eq.'+me+'&select=id,title,username');if(!v)throw fail('Выбери свой публичный канал');channel=v}
  if(a.bot){let [v]=await db('bale_bots29?id=eq.'+id(a.bot)+'&owner_id=eq.'+me+'&enabled=eq.true&select=id');if(!v)throw fail('Бот недоступен');bot=v.id}
- patch.account32={surname:String(a.surname||'').slice(0,40),hidden:!!a.hidden,bot,channel};
+ patch.account32={frame:Number.isInteger(a.frame)&&a.frame>=0&&a.frame<=12?a.frame:u.account32?.frame||0,surname:String(a.surname||'').slice(0,40),hidden:!!a.hidden,bot,channel};
  }
  if(b.birthday!==undefined){if(b.birthday!==null&&!/^\d{4}-\d{2}-\d{2}$/.test(b.birthday))throw fail('Некорректная дата');patch.birthday=b.birthday}if(typeof b.shareNumber==='boolean')patch.share_number=b.shareNumber;if(typeof b.shareActivity==='boolean')patch.share_activity=b.shareActivity;if(b.banner!==undefined){if(typeof b.banner!=='string'||b.banner.length>180000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.banner))throw fail('Некорректный баннер');patch.banner_path=b.banner;patch.banner33=null}if(b.avatar!==undefined){if(typeof b.avatar!=='string'||b.avatar.length>120000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.avatar))throw fail('Некорректное фото');patch.avatar_path=b.avatar;patch.avatar33=null}for(const slot of ['avatar','banner'])if(patch[slot+'33']===null){
  await db('rpc/bale_motion_set33','POST',{p_owner:me,p_slot:slot,p_media:null,p_cover:patch[slot+'_path']});delete patch[slot+'33'];delete patch[slot+'_path']}
