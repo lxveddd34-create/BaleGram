@@ -22,7 +22,7 @@ export function commerce({db,tg,fail}){
    return {log,orders};
   }
   const t=await targetFor(b.target??a.telegram_id);
-  if(b.action==='inspect')return {target:{telegramId:t.telegram_id,isAdmin:isAdmin(t),name:t.display_name,username:t.username,banned:t.banned,balance:t.balance,premium:Date.parse(t.premium_until)>Date.now(),numbers:await db('bale_numbers?owner_id=eq.'+t.id+'&select=number,rarity,owner_badge&order=created_at.desc')}};
+  if(b.action==='inspect')return {target:{id:t.id,telegramId:t.telegram_id,isAdmin:isAdmin(t),name:t.display_name,username:t.username,banned:t.banned,balance:t.balance,premium:Date.parse(t.premium_until)>Date.now(),numbers:await db('bale_numbers?owner_id=eq.'+t.id+'&select=number,rarity,owner_badge&order=created_at.desc')}};
   if(b.action==='nft'){
    await db('rpc/bale_admin_issue_pig','POST',{p_actor:a.id,p_recipient:t.id});
   }else if(b.action==='number'){
